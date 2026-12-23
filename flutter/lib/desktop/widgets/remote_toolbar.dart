@@ -3593,7 +3593,8 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
       children: [
         _buildDraggable(context),
         Obx(() => collapse.isTrue
-            ? _MinimizedMonitorSwitchButton(id: widget.id, ffi: widget.ffi)
+            ? _MinimizedMonitorButtons(
+                id: widget.id, ffi: widget.ffi, direction: axis)
             : const Offstage()),
         Obx(() => buttonWrapper(
               () {
@@ -3756,71 +3757,84 @@ class EdgeThicknessControl extends StatelessWidget {
   }
 }
 
-class _MinimizedMonitorSwitchButton extends StatelessWidget {
+class _MinimizedMonitorButtons extends StatelessWidget {
   final String id;
   final FFI ffi;
+  final Axis direction;
 
-  const _MinimizedMonitorSwitchButton({
+  const _MinimizedMonitorButtons({
     Key? key,
     required this.id,
     required this.ffi,
+    required this.direction,
   }) : super(key: key);
+
+  void _switchTo(int i) {
+    if (CurrentDisplayState.find(id).value == i) return;
+    final pi = ffi.ffiModel.pi;
+    final isChooseDisplayToOpenInNewWindow = pi.isSupportMultiDisplay &&
+        bind.sessionGetDisplaysAsIndividualWindows(sessionId: ffi.sessionId) ==
+            'Y';
+    if (isChooseDisplayToOpenInNewWindow) {
+      openMonitorInNewTabOrWindow(i, ffi.id, pi);
+    } else {
+      openMonitorInTheSameTab(i, ffi, pi, updateCursorPos: false);
+    }
+  }
+
+  Widget _buildButton(int i, bool isCurrent) {
+    return Tooltip(
+      message: translate('#{${i + 1}} monitor'),
+      child: TextButton(
+        onPressed: () => _switchTo(i),
+        style: ButtonStyle(
+          fixedSize: MaterialStateProperty.all(const Size(20, 16)),
+          shape: MaterialStateProperty.all(RoundedRectangleBorder(
+              borderRadius:
+                  BorderRadius.circular(_ToolbarTheme.menuButtonBorderRadius))),
+          backgroundColor: MaterialStateProperty.resolveWith((states) {
+            final hovered = states.contains(MaterialState.hovered);
+            if (isCurrent) {
+              return hovered
+                  ? _ToolbarTheme.hoverBlueColor
+                  : _ToolbarTheme.blueColor;
+            }
+            return hovered
+                ? _ToolbarTheme.hoverInactiveColor
+                : _ToolbarTheme.inactiveColor;
+          }),
+        ),
+        child: Text(
+          '${i + 1}',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11,
+            height: 1,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    ).paddingAll(1);
+  }
 
   @override
   Widget build(BuildContext context) {
-    const double iconSize = 20;
-    final cycle = _MonitorCycle(id, ffi);
-
     return Obx(() {
-      final label = cycle.label;
-      if (!mainGetLocalBoolOptionSync(kOptionAllowMonitorSwitchMainToolbar) ||
-          !mainGetLocalBoolOptionSync(kOptionAllowMonitorSwitchMinToolbar)) {
-        return const Offstage();
-      }
-      if (cycle.total < 2) return const Offstage();
+      final pi = ffi.ffiModel.pi;
+      final count = pi.displaysCount.value;
+      final current = CurrentDisplayState.find(id).value;
       final privacyModeState = PrivacyModeState.find(id);
-      if (privacyModeState.isNotEmpty &&
-          !allowDisplaySwitchInPrivacyMode(
-              ffi.ffiModel.pi, privacyModeState.value)) {
+      if (count < 2 ||
+          (privacyModeState.isNotEmpty &&
+              !allowDisplaySwitchInPrivacyMode(pi, privacyModeState.value))) {
         return const Offstage();
       }
-
-      return Tooltip(
-        message: cycle.tooltip,
-        child: TextButton(
-          onPressed: cycle.next,
-          style: ButtonStyle(
-            minimumSize: MaterialStateProperty.all(const Size(0, 0)),
-            padding: MaterialStateProperty.all(EdgeInsets.zero),
-            backgroundColor: MaterialStateProperty.resolveWith((states) {
-              if (states.contains(MaterialState.hovered)) {
-                return _ToolbarTheme.blueColor.withOpacity(0.15);
-              }
-              return null;
-            }),
-          ),
-          child: Stack(
-            alignment: const Alignment(0, -0.125),
-            children: [
-              SvgPicture.asset(
-                'assets/display_switcher.svg',
-                colorFilter:
-                    ColorFilter.mode(_ToolbarTheme.blueColor, BlendMode.srcIn),
-                width: iconSize,
-                height: iconSize,
-              ),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 9,
-                  height: 1,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ),
+      return Flex(
+        direction: direction,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < count; i++) _buildButton(i, i == current),
+        ],
       );
     });
   }
